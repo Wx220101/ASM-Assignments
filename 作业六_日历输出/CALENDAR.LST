@@ -1,0 +1,686 @@
+JWasm v2.22, Dec 17 2026
+CALENDAR.ASM
+                                ;==============================================================
+                                ; 作业六：输出日历
+                                ;   输入年份（1900~2099）和月份（1~12），输出该月日历
+                                ;
+                                ; 结构：
+                                ;   CODESEG1：主程序 + 键盘输入（近过程）
+                                ;   CODESEG2：日期计算与输出（远过程）
+                                ;   两个代码段之间用 FAR 过程调用，CALL 的机器码为 9A（段间直接调用）
+                                ;==============================================================
+0000                            STACKSEG SEGMENT STACK 'STACK'
+0000 0000000000000000000000         DW 200h DUP(0)                  ; 1KB 栈
+0400                            STACKSEG ENDS
+
+0000                            DATASEG SEGMENT 'DATA'
+0000 506C6561736520696E7075         ASK_YEAR  DB 'Please input year (1900-2099): $'
+0020 506C6561736520696E7075         ASK_MONTH DB 'Please input month (1-12): $'
+003C 0D0A496E70757420657272         ERRMSG    DB 0DH, 0AH, 'Input error, try again!', 0DH, 0AH, '$'
+0058 5375204D6F205475205765         WEEKHEAD  DB 'Su Mo Tu We Th Fr Sa', 0DH, 0AH, 0
+
+006F 0000                           YEAR      DW 0                  ; 数据段传递年份
+0071 00                             MONTH     DB 0                  ; 数据段传递月份
+
+0072 0000000000000000000000         MONTH_TAB DW M1, M2, M3, M4, M5, M6, M7, M8, M9, M10, M11, M12
+008A 4A616E7561727900               M1  DB 'January', 0
+0092 466562727561727900             M2  DB 'February', 0
+009B 4D6172636800                   M3  DB 'March', 0
+00A1 417072696C00                   M4  DB 'April', 0
+00A7 4D617900                       M5  DB 'May', 0
+00AB 4A756E6500                     M6  DB 'June', 0
+00B0 4A756C7900                     M7  DB 'July', 0
+00B5 41756775737400                 M8  DB 'August', 0
+00BC 53657074656D62657200           M9  DB 'September', 0
+00C6 4F63746F62657200               M10 DB 'October', 0
+00CE 4E6F76656D62657200             M11 DB 'November', 0
+00D7 446563656D62657200             M12 DB 'December', 0
+
+00E0 1F1C1F1E1F1E1F1F1E1F1E         DAYS_TAB  DB 31,28,31,30,31,30,31,31,30,31,30,31  ; 平年每月天数
+00EC 00001F003B005A00780097         ACC_TAB   DW 0,31,59,90,120,151,181,212,243,273,304,334
+0104                            DATASEG ENDS
+
+                                ;==============================================================
+                                ; 代码段 1：主程序与输入
+                                ;==============================================================
+0000                            CODESEG1 SEGMENT 'CODE'
+                                    ASSUME CS:CODESEG1, DS:DATASEG, SS:STACKSEG
+
+0000                            MAIN PROC FAR
+0000 B8 0000s                       MOV AX, DATASEG
+0003 8ED8                           MOV DS, AX
+
+0005 E83300                         CALL INPUT_YEAR                 ; 返回 AX = 年份
+0008 A3 0000o                       MOV YEAR, AX
+
+000B E88A00                         CALL INPUT_MONTH                ; 返回 AL = 月份
+000E A2 0000o                       MOV MONTH, AL
+
+0011 A1 0000o                       MOV AX, YEAR
+0014 8A1E 0000o                     MOV BL, MONTH
+0018 9A 0000o 0000s                 CALL COMPUTE_WEEKDAY            ; 返回 AL = 星期（0=周日）
+001D 8AF8                           MOV BH, AL
+
+                                    ; 堆栈传参：先压年、再压月、最后压星期
+001F FF36 0000o                     PUSH YEAR
+0023 A0 0000o                       MOV AL, MONTH
+0026 32E4                           XOR AH, AH
+0028 50                             PUSH AX
+0029 8AC7                           MOV AL, BH
+002B 32E4                           XOR AH, AH
+002D 50                             PUSH AX
+002E 9A 0000o 0000s                 CALL PRINT_MONTH
+0033 83C406                         ADD  SP, 6
+
+0036 B8004C                         MOV AX, 4C00H
+0039 CD21                           INT 21H
+003B                            MAIN ENDP
+
+                                ;--------------------------------------------------------------
+                                ; INPUT_YEAR：读 4 位年份，校验 1900~2099，返回 AX
+                                ;--------------------------------------------------------------
+003B                            INPUT_YEAR PROC
+003B                            YEAR_AGAIN:
+003B 8D16 0000o                     LEA DX, ASK_YEAR
+003F B409                           MOV AH, 09H
+0041 CD21                           INT 21H
+
+0043 33DB                           XOR BX, BX
+0045 33C9                           XOR CX, CX
+
+0047                            YEAR_READ:
+0047 B401                           MOV AH, 01H
+0049 CD21                           INT 21H
+004B 3C0D                           CMP AL, 0DH
+004D 742B                           JE  YEAR_CHECK
+
+004F 3C30                           CMP AL, '0'
+0051 721D                           JB  YEAR_BADCHAR
+0053 3C39                           CMP AL, '9'
+0055 7719                           JA  YEAR_BADCHAR
+
+0057 2C30                           SUB AL, '0'
+0059 32E4                           XOR AH, AH
+005B 8BF0                           MOV SI, AX
+005D 8BC3                           MOV AX, BX
+005F BF0A00                         MOV DI, 10
+0062 F7E7                           MUL DI
+0064 03C6                           ADD AX, SI
+0066 8BD8                           MOV BX, AX
+0068 41                             INC CX
+0069 83F904                         CMP CX, 4
+006C 7702                           JA  YEAR_BADCHAR
+006E EBD7                           JMP YEAR_READ
+
+0070                            YEAR_BADCHAR:
+0070                            YEAR_FLUSH:
+0070 B401                           MOV AH, 01H
+0072 CD21                           INT 21H
+0074 3C0D                           CMP AL, 0DH
+0076 75F8                           JNE YEAR_FLUSH
+0078 EB14                           JMP YEAR_ERROR
+
+007A                            YEAR_CHECK:
+007A 83F904                         CMP CX, 4
+007D 720F                           JB  YEAR_ERROR
+007F 81FB6C07                       CMP BX, 1900
+0083 7209                           JB  YEAR_ERROR
+0085 81FB3308                       CMP BX, 2099
+0089 7703                           JA  YEAR_ERROR
+008B 8BC3                           MOV AX, BX
+008D C3                             RET
+
+008E                            YEAR_ERROR:
+008E 8D16 0000o                     LEA DX, ERRMSG
+0092 B409                           MOV AH, 09H
+0094 CD21                           INT 21H
+0096 EBA3                           JMP YEAR_AGAIN
+0098                            INPUT_YEAR ENDP
+
+                                ;--------------------------------------------------------------
+                                ; INPUT_MONTH：读 1~2 位月份，校验 1~12，返回 AL
+                                ;--------------------------------------------------------------
+0098                            INPUT_MONTH PROC
+0098                            MONTH_AGAIN:
+0098 8D16 0000o                     LEA DX, ASK_MONTH
+009C B409                           MOV AH, 09H
+009E CD21                           INT 21H
+
+00A0 33DB                           XOR BX, BX
+00A2 33C9                           XOR CX, CX
+
+00A4                            MONTH_READ:
+00A4 B401                           MOV AH, 01H
+00A6 CD21                           INT 21H
+00A8 3C0D                           CMP AL, 0DH
+00AA 742B                           JE  MONTH_CHECK
+
+00AC 3C30                           CMP AL, '0'
+00AE 721D                           JB  MONTH_BADCHAR
+00B0 3C39                           CMP AL, '9'
+00B2 7719                           JA  MONTH_BADCHAR
+
+00B4 2C30                           SUB AL, '0'
+00B6 32E4                           XOR AH, AH
+00B8 8BF0                           MOV SI, AX
+00BA 8BC3                           MOV AX, BX
+00BC BF0A00                         MOV DI, 10
+00BF F7E7                           MUL DI
+00C1 03C6                           ADD AX, SI
+00C3 8BD8                           MOV BX, AX
+00C5 41                             INC CX
+00C6 83F902                         CMP CX, 2
+00C9 7702                           JA  MONTH_BADCHAR
+00CB EBD7                           JMP MONTH_READ
+
+00CD                            MONTH_BADCHAR:
+00CD                            MONTH_FLUSH:
+00CD B401                           MOV AH, 01H
+00CF CD21                           INT 21H
+00D1 3C0D                           CMP AL, 0DH
+00D3 75F8                           JNE MONTH_FLUSH
+00D5 EB12                           JMP MONTH_ERROR
+
+00D7                            MONTH_CHECK:
+00D7 83F900                         CMP CX, 0
+00DA 740D                           JE  MONTH_ERROR
+00DC 83FB01                         CMP BX, 1
+00DF 7208                           JB  MONTH_ERROR
+00E1 83FB0C                         CMP BX, 12
+00E4 7703                           JA  MONTH_ERROR
+00E6 8BC3                           MOV AX, BX
+00E8 C3                             RET
+
+00E9                            MONTH_ERROR:
+00E9 8D16 0000o                     LEA DX, ERRMSG
+00ED B409                           MOV AH, 09H
+00EF CD21                           INT 21H
+00F1 EBA5                           JMP MONTH_AGAIN
+00F3                            INPUT_MONTH ENDP
+
+00F3                            CODESEG1 ENDS
+
+                                ;==============================================================
+                                ; 代码段 2：日期计算与日历输出
+                                ;==============================================================
+0000                            CODESEG2 SEGMENT 'CODE'
+                                    ASSUME CS:CODESEG2, DS:DATASEG, SS:STACKSEG
+
+                                ;--------------------------------------------------------------
+                                ; COMPUTE_WEEKDAY
+                                ; 入口：AX = year，BL = month
+                                ; 出口：AL = 该月 1 日的星期（0=周日 ... 6=周六）
+                                ;
+                                ; days = (year-1900)*365 + 闰年数 + 该月 1 日前的天数 + 1
+                                ; weekday = days mod 7
+                                ; 1900-01-01 是星期一，(0+1) mod 7 = 1，正好对应星期一。
+                                ; 天数最大约 73000，超过 16 位，因此用 DX:AX 保存 32 位天数。
+                                ;--------------------------------------------------------------
+0000                            COMPUTE_WEEKDAY PROC FAR
+0000 55                             PUSH BP
+0001 53                             PUSH BX
+0002 51                             PUSH CX
+0003 52                             PUSH DX
+0004 56                             PUSH SI
+0005 57                             PUSH DI
+
+0006 8BF0                           MOV SI, AX                      ; SI = year
+
+                                    ; ---- (year-1900)*365，结果在 DX:AX ----
+0008 8BC6                           MOV AX, SI
+000A 2D6C07                         SUB AX, 1900
+000D B96D01                         MOV CX, 365
+0010 F7E1                           MUL CX
+0012 8BD8                           MOV BX, AX                      ; BX = 低 16 位
+0014 8BEA                           MOV BP, DX                      ; BP = 高 16 位
+
+                                    ; ---- 闰年数 = (y-1)/4 - (y-1)/100 + (y-1)/400 - 460 ----
+0016 8BC6                           MOV AX, SI
+0018 48                             DEC AX
+0019 33D2                           XOR DX, DX
+001B B90400                         MOV CX, 4
+001E F7F1                           DIV CX
+0020 8BF8                           MOV DI, AX
+
+0022 8BC6                           MOV AX, SI
+0024 48                             DEC AX
+0025 33D2                           XOR DX, DX
+0027 B96400                         MOV CX, 100
+002A F7F1                           DIV CX
+002C 2BF8                           SUB DI, AX
+
+002E 8BC6                           MOV AX, SI
+0030 48                             DEC AX
+0031 33D2                           XOR DX, DX
+0033 B99001                         MOV CX, 400
+0036 F7F1                           DIV CX
+0038 03F8                           ADD DI, AX
+003A 81EFCC01                       SUB DI, 460
+
+003E 03DF                           ADD BX, DI                      ; 加到 32 位天数上
+0040 83D500                         ADC BP, 0
+
+                                    ; ---- 加上该月 1 日前的天数 ----
+0043 A0 0000o                       MOV AL, MONTH
+0046 32E4                           XOR AH, AH
+0048 48                             DEC AX
+0049 8BF8                           MOV DI, AX
+004B D1E7                           SHL DI, 1                       ; ACC_TAB 是字数组，下标 ×2
+004D 8B85 0000o                     MOV AX, ACC_TAB[DI]
+0051 03D8                           ADD BX, AX
+0053 83D500                         ADC BP, 0
+
+                                    ; ---- 闰年且月份大于 2，再加 1 天 ----
+0056 803E 0000o 02                  CMP MONTH, 2
+005B 760F                           JBE NO_FEB29
+005D 8BC6                           MOV AX, SI
+005F E82200                         CALL IS_LEAP
+0062 3C00                           CMP AL, 0
+0064 7406                           JE  NO_FEB29
+0066 83C301                         ADD BX, 1
+0069 83D500                         ADC BP, 0
+
+006C                            NO_FEB29:
+006C 83C301                         ADD BX, 1                       ; 当月 1 日这一天
+006F 83D500                         ADC BP, 0
+
+                                    ; ---- 32 位除以 7，余数在 DX ----
+0072 8BC3                           MOV AX, BX
+0074 8BD5                           MOV DX, BP
+0076 B90700                         MOV CX, 7
+0079 F7F1                           DIV CX
+007B 8AC2                           MOV AL, DL                      ; AL = 星期
+
+007D 5F                             POP DI
+007E 5E                             POP SI
+007F 5A                             POP DX
+0080 59                             POP CX
+0081 5B                             POP BX
+0082 5D                             POP BP
+0083 CB                             RET
+0084                            COMPUTE_WEEKDAY ENDP
+
+                                ;--------------------------------------------------------------
+                                ; IS_LEAP：入口 AX=year，出口 AL=1 闰年 / 0 平年
+                                ;--------------------------------------------------------------
+0084                            IS_LEAP PROC
+0084 53                             PUSH BX
+0085 51                             PUSH CX
+0086 52                             PUSH DX
+
+0087 8BD8                           MOV BX, AX
+0089 8BC3                           MOV AX, BX
+008B 33D2                           XOR DX, DX
+008D B90400                         MOV CX, 4
+0090 F7F1                           DIV CX
+0092 83FA00                         CMP DX, 0
+0095 7520                           JNE NOT_LEAP
+
+0097 8BC3                           MOV AX, BX
+0099 33D2                           XOR DX, DX
+009B B96400                         MOV CX, 100
+009E F7F1                           DIV CX
+00A0 83FA00                         CMP DX, 0
+00A3 750E                           JNE YES_LEAP
+
+00A5 8BC3                           MOV AX, BX
+00A7 33D2                           XOR DX, DX
+00A9 B99001                         MOV CX, 400
+00AC F7F1                           DIV CX
+00AE 83FA00                         CMP DX, 0
+00B1 7504                           JNE NOT_LEAP
+
+00B3                            YES_LEAP:
+00B3 B001                           MOV AL, 1
+00B5 EB02                           JMP LEAP_RET
+
+00B7                            NOT_LEAP:
+00B7 32C0                           XOR AL, AL
+
+00B9                            LEAP_RET:
+00B9 5A                             POP DX
+00BA 59                             POP CX
+00BB 5B                             POP BX
+00BC C3                             RET
+00BD                            IS_LEAP ENDP
+
+                                ;--------------------------------------------------------------
+                                ; PRINT_MONTH
+                                ; 入口（堆栈）：[BP+6]=星期，[BP+8]=月，[BP+10]=年
+                                ; 注意：FAR 过程的返回地址占 4 字节（IP、CS），所以第一个
+                                ;       参数在 [BP+6]，而不是近过程的 [BP+4]。
+                                ;--------------------------------------------------------------
+00BD                            PRINT_MONTH PROC FAR
+00BD 55                             PUSH BP
+00BE 8BEC                           MOV  BP, SP
+00C0 83EC06                         SUB  SP, 6                      ; 局部变量：[BP-2]天数，[BP-4]日，[BP-6]列
+00C3 50                             PUSH AX
+00C4 53                             PUSH BX
+00C5 51                             PUSH CX
+00C6 52                             PUSH DX
+00C7 56                             PUSH SI
+00C8 57                             PUSH DI
+
+00C9 0EE81601                       CALL NEWLINE                    ; 标题前空一行
+
+                                    ; ---- 年份 ----
+00CD 8B460A                         MOV AX, [BP+10]
+00D0 E8AC00                         CALL PRINT_4DIGITS
+
+00D3 B220                           MOV DL, ' '
+00D5 E8ED00                         CALL PRINT_CHAR
+00D8 B220                           MOV DL, ' '
+00DA E8E800                         CALL PRINT_CHAR
+
+                                    ; ---- 月份英文名 ----
+00DD 8A4608                         MOV AL, [BP+8]
+00E0 32E4                           XOR AH, AH
+00E2 48                             DEC AX
+00E3 D1E0                           SHL AX, 1
+00E5 8BF0                           MOV SI, AX
+00E7 8BB4 0000o                     MOV SI, MONTH_TAB[SI]
+00EB 8BD6                           MOV DX, SI
+00ED 0EE8DB00                       CALL PRINT_STRING
+
+00F1 0EE8EE00                       CALL NEWLINE
+00F5 8D16 0000o                     LEA DX, WEEKHEAD
+00F9 0EE8CF00                       CALL PRINT_STRING
+
+                                    ; ---- 月初空格：星期 * 3 ----
+00FD 8A4606                         MOV AL, [BP+6]
+0100 32E4                           XOR AH, AH
+0102 8BC8                           MOV CX, AX
+0104 83F900                         CMP CX, 0
+0107 740E                           JE  NO_LEADING
+0109 BA0300                         MOV DX, 3
+010C F7E2                           MUL DX
+010E 8BC8                           MOV CX, AX
+0110                            LEAD_LOOP:
+0110 B220                           MOV DL, ' '
+0112 E8B000                         CALL PRINT_CHAR
+0115 E2F9                           LOOP LEAD_LOOP
+
+0117                            NO_LEADING:
+                                    ; ---- 本月天数 ----
+0117 8A4608                         MOV AL, [BP+8]
+011A 32E4                           XOR AH, AH
+011C 48                             DEC AX
+011D 8BF8                           MOV DI, AX
+011F 8A85 0000o                     MOV AL, DAYS_TAB[DI]
+0123 32E4                           XOR AH, AH
+0125 8946FE                         MOV [BP-2], AX
+
+0128 837E0802                       CMP WORD PTR [BP+8], 2
+012C 750F                           JNE DAYS_READY
+012E 8B460A                         MOV AX, [BP+10]
+0131 E850FF                         CALL IS_LEAP
+0134 3C00                           CMP AL, 0
+0136 7405                           JE  DAYS_READY
+0138 C746FE1D00                     MOV WORD PTR [BP-2], 29
+
+013D                            DAYS_READY:
+013D C746FC0100                     MOV WORD PTR [BP-4], 1          ; 当前日
+0142 8A4606                         MOV AL, [BP+6]
+0145 32E4                           XOR AH, AH
+0147 8946FA                         MOV [BP-6], AX                  ; 当前列
+
+014A                            DAY_LOOP:
+014A 8B46FC                         MOV AX, [BP-4]
+014D 3B46FE                         CMP AX, [BP-2]
+0150 771F                           JA  DAYS_END
+
+0152 E84C00                         CALL PRINT_2DIGITS
+
+0155 B220                           MOV DL, ' '
+0157 E86B00                         CALL PRINT_CHAR
+
+015A FF46FA                         INC WORD PTR [BP-6]
+015D 837EFA07                       CMP WORD PTR [BP-6], 7
+0161 7509                           JNE NEXT_DAY
+0163 0EE87C00                       CALL NEWLINE
+0167 C746FA0000                     MOV WORD PTR [BP-6], 0
+
+016C                            NEXT_DAY:
+016C FF46FC                         INC WORD PTR [BP-4]
+016F EBD9                           JMP DAY_LOOP
+
+0171                            DAYS_END:
+0171 0EE86E00                       CALL NEWLINE
+
+0175                            PRINT_DONE:
+0175 5F                             POP DI
+0176 5E                             POP SI
+0177 5A                             POP DX
+0178 59                             POP CX
+0179 5B                             POP BX
+017A 58                             POP AX
+017B 8BE5                           MOV SP, BP
+017D 5D                             POP BP
+017E CB                             RET
+017F                            PRINT_MONTH ENDP
+
+                                ;--------------------------------------------------------------
+                                ; PRINT_4DIGITS：输出 AX 中的 4 位十进制数
+                                ;--------------------------------------------------------------
+017F                            PRINT_4DIGITS PROC
+017F 50                             PUSH AX
+0180 53                             PUSH BX
+0181 51                             PUSH CX
+0182 52                             PUSH DX
+
+0183 B90400                         MOV CX, 4
+0186 BB0A00                         MOV BX, 10
+0189                            P4_CONVERT:
+0189 33D2                           XOR DX, DX
+018B F7F3                           DIV BX
+018D 52                             PUSH DX
+018E E2F9                           LOOP P4_CONVERT
+
+0190 B90400                         MOV CX, 4
+0193                            P4_PRINT:
+0193 5A                             POP DX
+0194 80C230                         ADD DL, '0'
+0197 E82B00                         CALL PRINT_CHAR
+019A E2F7                           LOOP P4_PRINT
+
+019C 5A                             POP DX
+019D 59                             POP CX
+019E 5B                             POP BX
+019F 58                             POP AX
+01A0 C3                             RET
+01A1                            PRINT_4DIGITS ENDP
+
+                                ;--------------------------------------------------------------
+                                ; PRINT_2DIGITS：输出 AX 中的 2 位十进制数（十位为 0 时输出空格）
+                                ;--------------------------------------------------------------
+01A1                            PRINT_2DIGITS PROC
+01A1 50                             PUSH AX
+01A2 53                             PUSH BX
+01A3 52                             PUSH DX
+
+01A4 BB0A00                         MOV BX, 10
+01A7 F6F3                           DIV BL                          ; AL=十位，AH=个位
+01A9 8ADC                           MOV BL, AH
+
+01AB 8AD0                           MOV DL, AL
+01AD 80C230                         ADD DL, '0'
+01B0 3C00                           CMP AL, 0
+01B2 7502                           JNE P2_TENS
+01B4 B220                           MOV DL, ' '
+01B6                            P2_TENS:
+01B6 E80C00                         CALL PRINT_CHAR
+
+01B9 8AD3                           MOV DL, BL
+01BB 80C230                         ADD DL, '0'
+01BE E80400                         CALL PRINT_CHAR
+
+01C1 5A                             POP DX
+01C2 5B                             POP BX
+01C3 58                             POP AX
+01C4 C3                             RET
+01C5                            PRINT_2DIGITS ENDP
+
+                                ;--------------------------------------------------------------
+                                ; PRINT_CHAR：输出 DL 中的一个字符
+                                ;--------------------------------------------------------------
+01C5                            PRINT_CHAR PROC
+01C5 50                             PUSH AX
+01C6 B402                           MOV AH, 02H
+01C8 CD21                           INT 21H
+01CA 58                             POP AX
+01CB C3                             RET
+01CC                            PRINT_CHAR ENDP
+
+                                ;--------------------------------------------------------------
+                                ; PRINT_STRING：输出 DX 指向的以 0 结尾的字符串
+                                ;--------------------------------------------------------------
+01CC                            PRINT_STRING PROC FAR
+01CC 50                             PUSH AX
+01CD 52                             PUSH DX
+01CE 56                             PUSH SI
+
+01CF 8BF2                           MOV SI, DX
+01D1                            PS_LOOP:
+01D1 8A14                           MOV DL, [SI]
+01D3 80FA00                         CMP DL, 0
+01D6 7407                           JE  PS_DONE
+01D8 B402                           MOV AH, 02H
+01DA CD21                           INT 21H
+01DC 46                             INC SI
+01DD EBF2                           JMP PS_LOOP
+
+01DF                            PS_DONE:
+01DF 5E                             POP SI
+01E0 5A                             POP DX
+01E1 58                             POP AX
+01E2 CB                             RET
+01E3                            PRINT_STRING ENDP
+
+                                ;--------------------------------------------------------------
+                                ; NEWLINE：输出回车换行
+                                ;--------------------------------------------------------------
+01E3                            NEWLINE PROC FAR
+01E3 50                             PUSH AX
+01E4 52                             PUSH DX
+01E5 B20D                           MOV DL, 0DH
+01E7 B402                           MOV AH, 02H
+01E9 CD21                           INT 21H
+01EB B20A                           MOV DL, 0AH
+01ED B402                           MOV AH, 02H
+01EF CD21                           INT 21H
+01F1 5A                             POP DX
+01F2 58                             POP AX
+01F3 CB                             RET
+01F4                            NEWLINE ENDP
+
+01F4                            CODESEG2 ENDS
+
+                                END MAIN
+
+
+Binary Map:
+
+Segment                  Pos(file)     RVA  Size(fil) Size(mem)
+---------------------------------------------------------------
+<header>                        0        0        30         0
+STACKSEG                       30        0       400       400
+DATASEG                       430      400       104       104
+CODESEG1                      540      510        F3        F3
+CODESEG2                      640      610       1F4       1F4
+---------------------------------------------------------------
+                                                 834       804
+
+
+Macros:
+
+                N a m e                 Type
+
+@CatStr  . . . . . . . . . . . .        Func
+@Environ . . . . . . . . . . . .        Func
+@InStr . . . . . . . . . . . . .        Func
+@SizeStr . . . . . . . . . . . .        Func
+@SubStr  . . . . . . . . . . . .        Func
+
+
+Segments and Groups:
+
+                N a m e                 Size     Length   Align   Combine Class
+
+CODESEG1 . . . . . . . . . . . .        16 Bit   00F3     Para    Private 'CODE'
+CODESEG2 . . . . . . . . . . . .        16 Bit   01F4     Para    Private 'CODE'
+DATASEG  . . . . . . . . . . . .        16 Bit   0104     Para    Private 'DATA'
+STACKSEG . . . . . . . . . . . .        16 Bit   0400     Para    Stack   'STACK'
+
+
+Procedures, parameters and locals:
+
+                N a m e                 Type     Value    Segment  Length
+
+COMPUTE_WEEKDAY  . . . . . . . .        P Far    0000     CODESEG2 0084 Public   
+  NO_FEB29 . . . . . . . . . . .        L Near   006C     CODESEG2
+INPUT_MONTH  . . . . . . . . . .        P Near   0098     CODESEG1 005B Public   
+  MONTH_AGAIN  . . . . . . . . .        L Near   0098     CODESEG1
+  MONTH_FLUSH  . . . . . . . . .        L Near   00CD     CODESEG1
+  MONTH_READ . . . . . . . . . .        L Near   00A4     CODESEG1
+  MONTH_ERROR  . . . . . . . . .        L Near   00E9     CODESEG1
+  MONTH_CHECK  . . . . . . . . .        L Near   00D7     CODESEG1
+  MONTH_BADCHAR  . . . . . . . .        L Near   00CD     CODESEG1
+INPUT_YEAR . . . . . . . . . . .        P Near   003B     CODESEG1 005D Public   
+  YEAR_READ  . . . . . . . . . .        L Near   0047     CODESEG1
+  YEAR_AGAIN . . . . . . . . . .        L Near   003B     CODESEG1
+  YEAR_CHECK . . . . . . . . . .        L Near   007A     CODESEG1
+  YEAR_ERROR . . . . . . . . . .        L Near   008E     CODESEG1
+  YEAR_BADCHAR . . . . . . . . .        L Near   0070     CODESEG1
+  YEAR_FLUSH . . . . . . . . . .        L Near   0070     CODESEG1
+IS_LEAP  . . . . . . . . . . . .        P Near   0084     CODESEG2 0039 Public   
+  LEAP_RET . . . . . . . . . . .        L Near   00B9     CODESEG2
+  YES_LEAP . . . . . . . . . . .        L Near   00B3     CODESEG2
+  NOT_LEAP . . . . . . . . . . .        L Near   00B7     CODESEG2
+MAIN . . . . . . . . . . . . . .        P Far    0000     CODESEG1 003B Public   
+NEWLINE  . . . . . . . . . . . .        P Far    01E3     CODESEG2 0011 Public   
+PRINT_2DIGITS  . . . . . . . . .        P Near   01A1     CODESEG2 0024 Public   
+  P2_TENS  . . . . . . . . . . .        L Near   01B6     CODESEG2
+PRINT_4DIGITS  . . . . . . . . .        P Near   017F     CODESEG2 0022 Public   
+  P4_PRINT . . . . . . . . . . .        L Near   0193     CODESEG2
+  P4_CONVERT . . . . . . . . . .        L Near   0189     CODESEG2
+PRINT_CHAR . . . . . . . . . . .        P Near   01C5     CODESEG2 0007 Public   
+PRINT_MONTH  . . . . . . . . . .        P Far    00BD     CODESEG2 00C2 Public   
+  PRINT_DONE . . . . . . . . . .        L Near   0175     CODESEG2
+  DAY_LOOP . . . . . . . . . . .        L Near   014A     CODESEG2
+  NO_LEADING . . . . . . . . . .        L Near   0117     CODESEG2
+  LEAD_LOOP  . . . . . . . . . .        L Near   0110     CODESEG2
+  DAYS_READY . . . . . . . . . .        L Near   013D     CODESEG2
+  NEXT_DAY . . . . . . . . . . .        L Near   016C     CODESEG2
+  DAYS_END . . . . . . . . . . .        L Near   0171     CODESEG2
+PRINT_STRING . . . . . . . . . .        P Far    01CC     CODESEG2 0017 Public   
+  PS_DONE  . . . . . . . . . . .        L Near   01DF     CODESEG2
+  PS_LOOP  . . . . . . . . . . .        L Near   01D1     CODESEG2
+
+
+Symbols:
+
+                N a m e                 Type       Value     Attr
+
+ACC_TAB  . . . . . . . . . . . .        Word[12]          ECh DATASEG 
+ASK_MONTH  . . . . . . . . . . .        Byte[28]          20h DATASEG 
+ASK_YEAR . . . . . . . . . . . .        Byte[32]           0h DATASEG 
+DAYS_TAB . . . . . . . . . . . .        Byte[12]          E0h DATASEG 
+ERRMSG . . . . . . . . . . . . .        Byte[28]          3Ch DATASEG 
+M1 . . . . . . . . . . . . . . .        Byte[8]           8Ah DATASEG 
+M10  . . . . . . . . . . . . . .        Byte[8]           C6h DATASEG 
+M11  . . . . . . . . . . . . . .        Byte[9]           CEh DATASEG 
+M12  . . . . . . . . . . . . . .        Byte[9]           D7h DATASEG 
+M2 . . . . . . . . . . . . . . .        Byte[9]           92h DATASEG 
+M3 . . . . . . . . . . . . . . .        Byte[6]           9Bh DATASEG 
+M4 . . . . . . . . . . . . . . .        Byte[6]           A1h DATASEG 
+M5 . . . . . . . . . . . . . . .        Byte[4]           A7h DATASEG 
+M6 . . . . . . . . . . . . . . .        Byte[5]           ABh DATASEG 
+M7 . . . . . . . . . . . . . . .        Byte[5]           B0h DATASEG 
+M8 . . . . . . . . . . . . . . .        Byte[7]           B5h DATASEG 
+M9 . . . . . . . . . . . . . . .        Byte[10]          BCh DATASEG 
+MONTH  . . . . . . . . . . . . .        Byte              71h DATASEG 
+MONTH_TAB  . . . . . . . . . . .        Word[12]          72h DATASEG 
+WEEKHEAD . . . . . . . . . . . .        Byte[23]          58h DATASEG 
+YEAR . . . . . . . . . . . . . .        Word              6Fh DATASEG 
+
+CALENDAR.ASM: 576 lines, 3 passes, 0 ms, 0 warnings, 0 errors

@@ -1,0 +1,73 @@
+JWlink Version 2.1
+Portions Copyright (c) 1985-2002 Sybase, Inc. All Rights Reserved.
+Created on:       26/12/17 21:38:03
+Executable Image: CAL7.EXE
+creating a DOS executable
+
+
+                        +------------+
+                        |   Groups   |
+                        +------------+
+
+Group                           Address              Size
+=====                           =======              ====
+
+
+
+
+                        +--------------+
+                        |   Segments   |
+                        +--------------+
+
+Segment                Class          Group          Address         Size
+=======                =====          =====          =======         ====
+
+DATASEG                DATA           AUTO           0000:0000       000000f0
+CODESEG1               CODE1          AUTO           0000:00f0       000000ff
+STACKSEG               STACK          AUTO           0000:01f0       00000400
+DATECODE               CODE2          AUTO           0000:05f0       000000db
+DISPCODE               CODE3          AUTO           0000:06d0       00000165
+
+
+                        +----------------+
+                        |   Memory Map   |
+                        +----------------+
+
+* = unreferenced symbol
++ = symbol only referenced locally
+
+Address        Symbol
+=======        ======
+
+Module: MAIN.OBJ(MAIN.ASM)
+0000:00f0*     MAIN
+0000:012b*     INPUT_YEAR
+0000:018e*     INPUT_MONTH
+Module: DATA.OBJ(DATA.ASM)
+0000:006f      YEAR
+0000:0071      MONTH
+0000:0000      ASK_YEAR
+0000:0020      ASK_MONTH
+0000:003c      ERRMSG
+0000:0058      WEEKHEAD
+0000:0072      MONTH_TAB
+0000:00e0      DAYS_TAB
+Module: DATE.OBJ(DATE.ASM)
+0000:05f0      COMPUTE_WEEKDAY
+0000:0692      IS_LEAP
+0000:0672*     MONTH_ACC
+Module: DISPLAY.OBJ(DISPLAY.ASM)
+0000:06d0      PRINT_MONTH
+0000:07d5*     PRINT_4DIGITS
+0000:07f8*     PRINT_2DIGITS
+0000:081e*     PRINT_STRING0
+
+
+                        +-----------------------+
+                        |   Linker Statistics   |
+                        +-----------------------+
+
+Stack size:  0400 (1024.)
+Memory size:  0835 (2101.)
+Entry point address: 0000:00f0
+Link time: 00:00.75
